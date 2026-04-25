@@ -5,12 +5,12 @@
 - [x] Create `config.py` with Pydantic settings and `.env` file
 - [x] Create `database.py` with async engine and connection pooling
 - [x] Define SQLAlchemy ORM models: `User`, `Score`, `Purchase`
-- [x] Configure Alembic (`alembic.ini` + async `env.py`)
+- [x] Configure Alembic (`alembic.ini` + async `env.py` + `script.py.mako`)
 - [x] Create Pydantic v2 schemas for all domains
-- [ ] Install dependencies (`pip install -r requirements.txt`)
-- [ ] Set up local PostgreSQL database + update `.env` DATABASE_URL
-- [ ] Run initial migration (`alembic revision --autogenerate -m "init"`)
-- [ ] Apply migration (`alembic upgrade head`)
+- [x] Install dependencies (`pip install -r requirements.txt`) — bumped versions for Python 3.14 compatibility
+- [x] Set up local PostgreSQL database via `docker-compose up -d`
+- [x] Run initial migration (`alembic revision --autogenerate -m "initial schema"`)
+- [x] Apply migration (`alembic upgrade head`) — `users`, `scores`, `purchases` tables created
 
 ## Phase 2: Core Services
 - [x] `UserService`: register, login, get_user, update_funds, update_shields
@@ -31,7 +31,7 @@
 - [x] `POST /shop/purchase` — buy shields
 - [x] Exception handlers wired in `main.py`
 - [x] CORS middleware configured
-- [ ] Manual endpoint testing (Postman / curl)
+- [x] Manual endpoint testing — verified `/health`, `POST /users/register` (returns 201 with user payload incl. bcrypt hash persisted)
 
 ## Phase 4: Godot Core Gameplay
 - [x] `game_manager.gd` — score/funds/shields tracking, timing windows
@@ -78,10 +78,18 @@
 ```bash
 cd backend
 pip install -r requirements.txt
-# Edit .env: set DATABASE_URL to your PostgreSQL instance
-alembic revision --autogenerate -m "init"
+# Start PostgreSQL via Docker (creds match the .env file):
+docker-compose up -d
+# Apply migrations (initial migration already in alembic/versions/):
 alembic upgrade head
 uvicorn app.main:app --reload
+```
+
+### Daily startup
+```bash
+cd backend
+docker-compose up -d           # bring DB back up
+uvicorn app.main:app --reload  # start API on :8000
 ```
 
 ### Godot
@@ -92,9 +100,12 @@ Controls: Arrow keys or WASD | Escape = pause
 ---
 
 ## Bugs / Known Issues
-_None logged yet._
+- `passlib 1.7.4` is incompatible with `bcrypt >= 5.0` on Python 3.14 (raises `ValueError: password cannot be longer than 72 bytes` from a backend probe). Replaced `passlib` with direct `bcrypt.hashpw` / `bcrypt.checkpw` calls in `app/utils/security.py`; removed `passlib` from `requirements.txt`.
+- The original pinned versions in `requirements.txt` (e.g. `pydantic-core==2.18.2`, `asyncpg==0.30.0`) had no Python 3.14 wheels and failed to build from source. Loosened pins to `>=` minimum versions; `asyncpg>=0.31.0` is the first version with cp314 wheels.
+- Alembic's `script.py.mako` template was missing from the repo — autogenerate would create the migration metadata but fail when writing the file. Added the standard template at `backend/alembic/script.py.mako`.
 
 ## Notes
-- All backend business logic is complete and awaits a live PostgreSQL connection.
-- All Godot scenes and scripts are wired; open in Godot editor to test.
-- Update `DATABASE_URL` in `backend/.env` before running the server.
+- Backend is fully running end-to-end against a real PostgreSQL DB. Verified a fresh user registers successfully (bcrypt-hashed password persisted, 201 response with user payload).
+- PostgreSQL is provided via `backend/docker-compose.yml` (image `postgres:16-alpine`, exposed on `localhost:5432`, named volume `rhythm_pg_data` for persistence).
+- All Godot scenes and scripts are wired; open in Godot editor to test the gameplay loop.
+- Initial Alembic migration is checked in at `alembic/versions/` — no `--autogenerate` step needed on fresh setup.
